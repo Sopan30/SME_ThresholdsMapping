@@ -114,7 +114,7 @@ def parse_pressure_uom(u):
         "psi": ("psi", "neutral"), "psid": ("psi", "neutral"), "dltpsi": ("psi", "neutral"),
         "pounds/square_inch": ("psi", "neutral"), "pounds_force_per_squareinch": ("psi", "neutral"),
         "kpa": ("kpa", "neutral"), "kpad": ("kpa", "neutral"), "kpa(d)": ("kpa", "neutral"),
-        "megapascal": ("mpa", "neutral"), "mpa": ("mpa", "neutral"),
+        "megapascal": ("mpa", "neutral"), "mpa": ("mpa", "neutral"),"lbf/in²": ("psi", "neutral"),
         "kg/cm2": ("kgcm2", "neutral"), "kgcm2": ("kgcm2", "neutral"),
         "bar": ("bar", "neutral"), "mbar": ("mbar", "neutral"), "millibar": ("mbar", "neutral"),
         "inches_h2o": ("inh2o", "neutral"), "inh2o": ("inh2o", "neutral"),
