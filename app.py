@@ -202,7 +202,7 @@ def process_target(std_path, target_file):
     assets_df = t_sheets["Assets"].copy()
     assets_df.columns = assets_df.columns.str.strip()
     if "Action" in assets_df.columns:
-        assets_df["Action"] = None
+        assets_df["Action"] = "None"
 
     # 2. Asset Attribute Mappings: keep Read DataSource == 'Data Concentrator' & non-blank Unit, set Action = None
     aam_df = t_sheets["Asset Attribute Mappings"].copy()
@@ -225,7 +225,7 @@ def process_target(std_path, target_file):
             fallback_uom[(s_val, a_val)] = u_val
     aam_df = aam_df[mask].copy()
     if "Action" in aam_df.columns:
-        aam_df["Action"] = None
+        aam_df["Action"] = "None"
 
     # 3. Attribute Property Mappings: convert & populate Value, drop null Value rows
     apm_df = t_sheets["Attribute Property Mappings"].copy()
