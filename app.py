@@ -8,25 +8,58 @@ import streamlit as st
 STANDARD_FILE = "TH_Ranges_StandatdAttUom.xlsx"
 
 ATM_OFFSET = {"psi": 14.7, "kpa": 101.3, "kgcm2": 1.033, "bar": 1.01325}
-SCALE_FROM_KGCM2 = {"kgcm2": 1.0, "bar": 0.980665, "psi": 14.2233, "kpa": 98.0665, "mbar": 980.665}
-SCALE_FROM_BAR = {"bar": 1.0, "mbar": 1000.0, "kpa": 100.0, "psi": 14.5038, "kgcm2": 1.019716}
 
+# Multipliers: how many [unit] equal 1 kg/cm2
+SCALE_FROM_KGCM2 = {
+    "kgcm2": 1.0,
+    "bar": 0.980665,
+    "psi": 14.2233,
+    "kpa": 98.0665,
+    "mpa": 0.0980665,
+    "mbar": 980.665,
+    "inh2o": 393.7008,
+    "mmh2o": 10000.0,
+}
+
+# Multipliers: how many [unit] equal 1 bar (Differential Pressure)
+SCALE_FROM_BAR = {
+    "bar": 1.0,
+    "mbar": 1000.0,
+    "kpa": 100.0,
+    "mpa": 0.1,
+    "psi": 14.5038,
+    "kgcm2": 1.019716,
+    "inh2o": 401.463,
+    "mmh2o": 10197.16,
+}
+
+# Displacement / Axial Position / Vibration Displacement -> base: mm
 LENGTH_TO_MM = {
     "mm": 1.0, "millimeter": 1.0, "millimetre": 1.0, "millimeters": 1.0, "millimetres": 1.0,
-    "micron": 0.001, "microns": 0.001, "micrometer": 0.001, "micrometers": 0.001, "micrometre": 0.001, "um": 0.001,
+    "micron": 0.001, "microns": 0.001, "micrometer": 0.001, "micrometers": 0.001, "micrometre": 0.001,
+    "um": 0.001, "µm": 0.001,
     "mils": 0.0254, "mil": 0.0254, "mil_pp": 0.0254, "mils_pp": 0.0254,
 }
+
+# Vibration Velocity -> base: mm/s
 VIB_VEL_TO_MMS = {
     "mm/s": 1.0, "mm/sec": 1.0, "millimetres/second": 1.0, "millimeters/second": 1.0,
     "in/s": 25.4, "in/sec": 25.4, "ips": 25.4, "inches/second": 25.4, "inch/second": 25.4,
 }
+
+# Vibration Acceleration -> base: G (1 G = 9.80665 m/s² = 9806.65 mm/s²)
 VIB_ACC_TO_G = {
-    "g": 1.0, "g's": 1.0, "gs": 1.0, "g-force": 1.0,
+    "g": 1.0, "g's": 1.0, "gs": 1.0, "g-force": 1.0, "gravity": 1.0,
     "m/s2": 1 / 9.80665, "m/s^2": 1 / 9.80665, "m/s²": 1 / 9.80665,
     "m/sec2": 1 / 9.80665, "m/sec^2": 1 / 9.80665,
     "meters/second^2": 1 / 9.80665, "metres/second^2": 1 / 9.80665,
+    "mm/s2": 1 / 9806.65, "mm/s^2": 1 / 9806.65, "mm/s²": 1 / 9806.65, "mm_per_s2": 1 / 9806.65,
 }
-TEMP_UNITS = {"deg c", "c", "celsius", "f", "deg f", "fahrenheit", "k", "kelvin"}
+
+TEMP_C = {"deg c", "degc", "c", "°c", "celsius"}
+TEMP_F = {"deg f", "degf", "f", "°f", "fahrenheit"}
+TEMP_K = {"k", "kelvin"}
+TEMP_UNITS = TEMP_C | TEMP_F | TEMP_K
 
 ABBREV_MAP = {
     "HDR": "HEADER", "PRESS": "PRESS", "TEMP": "TEMP", "LVL": "LEVEL",
@@ -51,26 +84,41 @@ def normalize_tokens(text):
     return {ABBREV_MAP.get(t, t) for t in re.split(r"[^A-Z0-9]+", cleaned) if t}
 
 
-def is_dp_context(attr, sme_attr="", sheet=""):
+def is_dp_context(attr, sme_attr="", sheet="", uom_str=""):
     txt = f"{attr} {sme_attr} {sheet}".upper()
-    return any(k in txt for k in ("_DP", "DP_", "FILTER DP", "FLTR_DP", "FILT_DP", "FLT_AIR", "DIFF", "SCAVENGE", "STR_DP")) or str(attr).upper().endswith("DP")
+    u_up = str(uom_str).strip().upper()
+    dp_uoms = {"PSID", "DLTPSI", "KPAD", "KPA(D)", "INCHES_H2O", "INH2O", "MMH2O"}
+    return (
+        u_up in dp_uoms
+        or any(k in txt for k in ("_DP", "DP_", "FILTER DP", "FLTR_DP", "FILT_DP", "FLT_AIR", "DIFF", "SCAVENGE", "STR_DP"))
+        or str(attr).upper().endswith("DP")
+    )
 
 
 def parse_pressure_uom(u):
     u = str(u).strip().lower()
     mapping = {
+        # Gauge
         "psig": ("psi", "gauge"), "psi(g)": ("psi", "gauge"),
         "kpag": ("kpa", "gauge"), "kpa(g)": ("kpa", "gauge"), "kilopascal(g)": ("kpa", "gauge"),
         "kg/cm2(g)": ("kgcm2", "gauge"), "kgcm2(g)": ("kgcm2", "gauge"),
         "barg": ("bar", "gauge"), "bar(g)": ("bar", "gauge"),
+        # Absolute
         "psia": ("psi", "abs"), "psi(a)": ("psi", "abs"),
         "pounds/square_inch_(absolute)": ("psi", "abs"), "pounds/square_inch_absolute": ("psi", "abs"),
-        "kpaa": ("kpa", "abs"), "kpa(a)": ("kpa", "abs"), "kilopascal(a)": ("kpa", "abs"), "kilopascal": ("kpa", "abs"),
+        "kpaa": ("kpa", "abs"), "kpa(a)": ("kpa", "abs"), "kpaabs": ("kpa", "abs"),
+        "kilopascal(a)": ("kpa", "abs"), "kilopascal": ("kpa", "abs"),
         "kg/cm2(a)": ("kgcm2", "abs"), "kgcm2(a)": ("kgcm2", "abs"),
         "bara": ("bar", "abs"), "bar(a)": ("bar", "abs"),
-        "psi": ("psi", "neutral"), "pounds/square_inch": ("psi", "neutral"),
-        "kpa": ("kpa", "neutral"), "kg/cm2": ("kgcm2", "neutral"), "kgcm2": ("kgcm2", "neutral"),
+        # Differential / Neutral
+        "psi": ("psi", "neutral"), "psid": ("psi", "neutral"), "dltpsi": ("psi", "neutral"),
+        "pounds/square_inch": ("psi", "neutral"), "pounds_force_per_squareinch": ("psi", "neutral"),
+        "kpa": ("kpa", "neutral"), "kpad": ("kpa", "neutral"), "kpa(d)": ("kpa", "neutral"),
+        "megapascal": ("mpa", "neutral"), "mpa": ("mpa", "neutral"),
+        "kg/cm2": ("kgcm2", "neutral"), "kgcm2": ("kgcm2", "neutral"),
         "bar": ("bar", "neutral"), "mbar": ("mbar", "neutral"), "millibar": ("mbar", "neutral"),
+        "inches_h2o": ("inh2o", "neutral"), "inh2o": ("inh2o", "neutral"),
+        "mmh2o": ("mmh2o", "neutral"),
     }
     return mapping.get(u, (None, None))
 
@@ -95,10 +143,12 @@ def convert_value(attr, prop, val, src_uom, tgt_uom, sme_attr="", sheet=""):
     if s == t:
         return clean_num(val, 3)
 
+    # 1. Temperature
     if s in TEMP_UNITS and t in TEMP_UNITS:
-        c = float(val) if s in ("deg c", "c", "celsius") else ((float(val) - 32) * 5 / 9 if "f" in s else float(val) - 273.15)
-        return clean_num(c if t in ("deg c", "c", "celsius") else (c * 9 / 5 + 32 if "f" in t else c + 273.15), 2)
+        c = float(val) if s in TEMP_C else ((float(val) - 32.0) * 5.0 / 9.0 if s in TEMP_F else float(val) - 273.15)
+        return clean_num(c if t in TEMP_C else (c * 9.0 / 5.0 + 32.0 if t in TEMP_F else c + 273.15), 2)
 
+    # 2. Vibration / Displacement / Velocity / Acceleration
     if s in LENGTH_TO_MM and t in LENGTH_TO_MM:
         return clean_num(float(val) * LENGTH_TO_MM[s] / LENGTH_TO_MM[t], 3)
     if s in VIB_VEL_TO_MMS and t in VIB_VEL_TO_MMS:
@@ -106,12 +156,14 @@ def convert_value(attr, prop, val, src_uom, tgt_uom, sme_attr="", sheet=""):
     if s in VIB_ACC_TO_G and t in VIB_ACC_TO_G:
         return clean_num(float(val) * VIB_ACC_TO_G[s] / VIB_ACC_TO_G[t], 3)
 
+    # 3. Pressure & Differential Pressure
     s_fam, s_mode = parse_pressure_uom(s)
     t_fam, t_mode = parse_pressure_uom(t)
     if s_fam and t_fam:
-        if is_dp_context(attr, sme_attr, sheet):
+        # Pure multiplicative scaling for DP tags or explicit DP units (PSID, DLTPSI, kPad, inH2O, mmH2O)
+        if is_dp_context(attr, sme_attr, sheet, src_uom) or is_dp_context(attr, sme_attr, sheet, tgt_uom):
             res = (float(val) / SCALE_FROM_BAR[s_fam]) * SCALE_FROM_BAR[t_fam]
-            return clean_num(res, 1 if t_fam in ("mbar", "kpa") else 3)
+            return clean_num(res, 1 if t_fam in ("mbar", "kpa", "inh2o", "mmh2o") else 3)
 
         eff_s = "gauge" if s_mode == "neutral" else s_mode
         eff_t = "gauge" if t_mode == "neutral" else t_mode
@@ -134,14 +186,16 @@ def convert_value(attr, prop, val, src_uom, tgt_uom, sme_attr="", sheet=""):
             return clean_num(kg_tgt, 3)
         if t_fam == "bar":
             return clean_num(kg_tgt * SCALE_FROM_KGCM2["bar"], 3)
+        if t_fam == "mpa":
+            return clean_num(kg_tgt * SCALE_FROM_KGCM2["mpa"], 4)
         if t_fam == "psi":
             r = round(kg_tgt * 14.2233) if eff_t == "gauge" else round(kg_tgt * 14.2233, 1)
             return clean_num(r, 0 if eff_t == "gauge" else 1)
         if t_fam == "kpa":
             r = round(kg_tgt * 98.0665) if eff_t == "gauge" else round(kg_tgt * 98.0665, 1)
             return clean_num(r, 0 if eff_t == "gauge" else 1)
-        if t_fam == "mbar":
-            return clean_num(kg_tgt * SCALE_FROM_KGCM2["mbar"], 1)
+        if t_fam in ("mbar", "inh2o", "mmh2o"):
+            return clean_num(kg_tgt * SCALE_FROM_KGCM2[t_fam], 1)
 
     raise ValueError(f"Incompatible conversion: {src_uom} -> {tgt_uom}")
 
@@ -155,7 +209,12 @@ def load_tag_master(std_path):
     for col in ["Sub System", "SheetName", "Attribute", "UOM"]:
         sme[col] = sme[col].astype(str).str.strip()
 
-    melted = sme.melt(id_vars=["Sub System", "SheetName", "Attribute", "UOM"], value_vars=[c for c in limits if c in sme.columns], var_name="Property", value_name="Value")
+    melted = sme.melt(
+        id_vars=["Sub System", "SheetName", "Attribute", "UOM"],
+        value_vars=[c for c in limits if c in sme.columns],
+        var_name="Property",
+        value_name="Value",
+    )
     melted["Value"] = pd.to_numeric(melted["Value"], errors="coerce")
     melted = melted.dropna(subset=["Value"])
 
@@ -198,13 +257,13 @@ def process_target(std_path, target_file):
     tag_lookup = load_tag_master(std_path)
     t_sheets = pd.read_excel(target_file, sheet_name=None)
 
-    # 1. Assets sheet: set Action = None
+    # 1. Assets sheet: set Action = "None" (string so Excel displays None instead of blank)
     assets_df = t_sheets["Assets"].copy()
     assets_df.columns = assets_df.columns.str.strip()
     if "Action" in assets_df.columns:
         assets_df["Action"] = "None"
 
-    # 2. Asset Attribute Mappings: keep Read DataSource == 'Data Concentrator' & non-blank Unit, set Action = None
+    # 2. Asset Attribute Mappings: filter Data Concentrator & non-blank Unit, set Action = "None"
     aam_df = t_sheets["Asset Attribute Mappings"].copy()
     aam_df.columns = aam_df.columns.str.strip()
     name_col = next(c for c in aam_df.columns if c.lower() == "name" or c.lower().startswith("attribute name"))
@@ -257,7 +316,6 @@ def process_target(std_path, target_file):
     apm_df["Value"] = pd.Series(vals, index=apm_df.index).replace(r"^\s*$", np.nan, regex=True)
     apm_df = apm_df.dropna(subset=["Value"])
 
-    # Write ONLY Assets, Asset Attribute Mappings, and Attribute Property Mappings
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
         assets_df.to_excel(writer, sheet_name="Assets", index=False)
@@ -266,7 +324,7 @@ def process_target(std_path, target_file):
     buf.seek(0)
     return buf, assets_df, aam_df, apm_df
 
-# --- STREAMLIT UI ---
+
 st.set_page_config(page_title="Standard Property UOM Mapper", layout="wide")
 st.title("Standard Property UOM Mapper")
 
